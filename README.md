@@ -4,7 +4,7 @@
 [![Python](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.67.0-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io/)
 [![Scikit-Learn](https://img.shields.io/badge/Scikit--Learn-Random%20Forest-F7931E?logo=scikitlearn&logoColor=white)](https://scikit-learn.org/)
-[![Tests](https://img.shields.io/badge/Tests-34%20Passed-26765F?logo=pytest&logoColor=white)](https://docs.pytest.org/)
+[![Tests](https://img.shields.io/badge/Tests-46%20Passed-26765F?logo=pytest&logoColor=white)](https://docs.pytest.org/)
 [![UI Identity](https://img.shields.io/badge/UI%20Theme-Porcelain%20Plum-68435F)](#ui-and-visual-identity)
 [![Course](https://img.shields.io/badge/Academic%20Project-Information%20Security-7566A8)](https://qau.edu.pk/)
 
@@ -29,13 +29,17 @@ The platform demonstrates how machine learning classifiers paired with policy-dr
   - `TEMP-01`: IoT Industrial Temperature Sensor (periodic telemetry, low compute profile).
   - `PLC-01`: IIoT Programmable Logic Controller (mission-critical industrial control, sensitive filesystem).
   - `GW-01`: IIoT Field Edge Gateway (multi-protocol aggregation, external telemetry routing).
-- **Machine Learning Detection Engine**: High-precision **Random Forest Classifier** trained on synthetic behavioural windows (CPU/RAM usage, file modification rates, entropy changes, connection burst spikes, and failed authentication attempts).
-- **Rolling Multi-Window Risk Policy**: Incorporates device criticality weightings and enforces a consecutive two-window verification threshold to eliminate transient false alarms while maintaining near-zero detection latency during high-severity attacks.
-- **Autonomous & Human-in-the-Loop Quarantine**:
-  - Enforces explicit analyst verification for high-criticality assets (`PLC-01`, `GW-01`) via interactive dashboard modals.
-  - Supports configurable simulation-only automated containment for rapid zero-touch scenarios (`SIMULATED_APPROVAL`).
-- **Complete One-Click Security Demonstration**: A state-machine-driven demonstration workflow (`Stage 1: Normal` $\rightarrow$ `Stage 2: Attack Launch` $\rightarrow$ `Stage 3: AI Detection` $\rightarrow$ `Stage 4: Quarantine Approval` $\rightarrow$ `Stage 5: Prevention Verification`) executable via a single primary action with confirmation safeguards.
-- **Dedicated Forensic Security Report Export**: Built-in instant export of comprehensive Markdown security audit reports containing complete incident timeline, 23 state attributes, forensic telemetry snapshots, and blocked simulated event tallies.
+- **Machine Learning Detection & Behavioral Baseline Engine**: High-precision **Random Forest Classifier** paired with per-device behavioral baseline z-score deviation checks (`behaviour_check`) across CPU/RAM usage, file modification rates, entropy changes, connection burst spikes, and failed authentication attempts.
+- **4-Tier Risk Policy & Dual-Path Targeted Prevention Engine**:
+  - Classifies threats into `LOW`, `MEDIUM`, `HIGH`, and `CRITICAL` tiers with an auditable policy table (`LOG_ONLY`, `ALERT_RATE_LIMIT`, `ALERT_OPS`, `PROPOSE_ISOLATION`, `PROPOSE_STAGED_ISOLATION`) and consecutive two-window verification.
+  - **Path A (Endpoint OS)**: Blocks simulated malicious processes and unauthorized file operations on endpoint-capable devices (e.g., `CAM-01`) while keeping legitimate services online.
+  - **Path B (Gateway `GW-01`)**: Blocks malicious outbound C2/exfiltration flows at the gateway for embedded/IIoT devices (e.g., `PLC-01`), preserving legitimate Modbus/OPC-UA control traffic (`PROTECTED` status).
+- **Human-in-the-Loop Approval, Rate Limiting & Reversible Rollback**:
+  - Enforces explicit analyst verification for high-criticality assets (`PLC-01`, `GW-01`) via interactive dashboard modals, with time-limited isolation and handle-based rollback (`RB-*`).
+  - Supports configurable simulation-only automated containment (`SIMULATED_APPROVAL`) and offline analyst alert feedback (`TRUE_POSITIVE` / `FALSE_ALARM`).
+- **Live Animated Visualizations & Accessibility**: State-driven animated SVG network topology, AI agent decision workflow, and dual-path architecture diagrams (`src/visualizations.py`) with `reduced_motion` static fallback support.
+- **5 Interactive Security Scenarios & One-Click Demonstration**: Supports 5 guided scenarios (`normal_activity`, `ransomware_plc01`, `ransomware_cam01`, `benign_anomaly`, `high_risk_industrial`) plus the 5-stage one-click demonstration workflow (`Stage 1: Normal` $\rightarrow$ `Stage 2: Attack Launch` $\rightarrow$ `Stage 3: AI Detection` $\rightarrow$ `Stage 4: Quarantine Approval` $\rightarrow$ `Stage 5: Prevention Verification`).
+- **Tamper-Evident Forensic Logging & Report Export**: SHA-256 hash-chained `logs/security_events.jsonl` with integrity verification (`verify_integrity()`) and instant export of Markdown security audit reports containing complete incident timelines, device ownership/ops contacts, and blocked/preserved event tallies.
 - **Modern Porcelain Plum UI/UX**: Professional, accessible, light-first cybersecurity dashboard built in Streamlit featuring responsive CSS layouts, unified brand navigation, asymmetric posture cards, and real-time Plotly charts.
 
 ---
@@ -97,11 +101,13 @@ IoTShield_AI/
 │   ├── detector.py            # Model inference, thresholding & explainability
 │   ├── device_simulator.py    # Virtual hardware profile abstractions
 │   ├── feature_engineering.py # Behavioral window calculation & feature pipeline
+│   ├── prevention_engine.py   # Dual-path targeted prevention & policy selection engine
 │   ├── report_generator.py    # Forensic security Markdown report builder
 │   ├── safe_attack_simulator.py # Isolated sandboxed file activity simulator
 │   ├── session.py             # Authoritative state machine & demonstration manager
 │   ├── ui_theme.py            # Porcelain Plum design tokens, CSS & component renderers
-│   └── virtual_network.py     # In-memory virtual firewall & quarantine controller
+│   ├── virtual_network.py     # In-memory virtual firewall, hash-chained log & quarantine
+│   └── visualizations.py      # State-driven animated SVG topology & workflow diagrams
 │
 ├── data/                      # Training, validation & test datasets
 │   ├── generated/             # Generated synthetic datasets (train, val, test, full)
@@ -139,7 +145,8 @@ IoTShield_AI/
     ├── test_detector.py       # Machine learning inference & validation tests
     ├── test_download_and_run_all.py # Report generation & demo runner tests
     ├── test_sandbox.py        # Path traversal & sandbox boundary tests
-    └── test_simulator.py      # Device telemetry & virtual network tests
+    ├── test_simulator.py      # Device telemetry & virtual network tests
+    └── test_targeted_prevention.py # Dual-path targeted prevention & visualization tests
 ```
 
 ---
@@ -229,7 +236,8 @@ pytest -v
 ### Test Coverage Highlights:
 - **Sandbox Boundary Verification (`test_sandbox.py`)**: Asserts that file operations strictly reject path traversals (`../../`), absolute path escapes, and directory boundary violations.
 - **Model Inference (`test_detector.py`)**: Validates prediction consistency, probability calibrators, and feature alignment.
-- **Agent Policy & Quarantine (`test_agent.py`)**: Verifies multi-window thresholds, criticality weightings, and state reversibility.
+- **Agent Policy & Quarantine (`test_agent.py`)**: Verifies multi-window thresholds, criticality weightings, policy table rules, hash-chain integrity, and state reversibility.
+- **Targeted Prevention & Visualizations (`test_targeted_prevention.py`)**: Verifies Path A endpoint blocking, Path B gateway flow blocking, benign anomaly preservation, human approval workflows, rollback, and SVG topology/workflow rendering.
 - **UI & Demonstration Workflows (`test_app.py`, `test_download_and_run_all.py`)**: Tests navigation state, dialog handlers, full demonstration runs, and Markdown report generation.
 
 ---
