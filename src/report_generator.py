@@ -105,13 +105,14 @@ def build_security_report(session) -> str:
         f"- **Blocked Simulated Outbound Bytes:** {b['bytes']:,.0f} B",
         "",
         "## 2. Virtual Devices & Security States",
-        "| Device ID | Name | Type | Simulated IP | Criticality | Status | Security State | Locked Demo Files |",
-        "|---|---|---|---|---|---|---|---:|",
+        "| Device ID | Name | Type | Simulated IP | Criticality | Owner | Ops Contact | Status | Security State | Locked Demo Files |",
+        "|---|---|---|---|---|---|---|---|---|---:|",
     ]
     for d in env.devices.values():
         locked = env.sim.status(d.device_id)["locked_demo_files"]
         L.append(
             f"| {d.device_id} | {d.name} | {d.device_type} | {d.ip} | {d.criticality} | "
+            f"{getattr(d, 'owner', 'N/A')} | {getattr(d, 'operations_contact', 'N/A')} | "
             f"{d.status} | {d.security_status} | {locked} |"
         )
 
@@ -146,11 +147,13 @@ def build_security_report(session) -> str:
             if m["delay_windows"] is not None
             else "N/A (no high-risk alert raised)"
         )
+        beh = det.get("behaviour_deviation") or {}
         L += [
             f"- **Target Device:** `{target}`",
             f"- **AI Model Prediction:** `{det['predicted_class']}`",
             f"- **Model Probability (synthetic):** {det['probability']:.4f} ({det['probability']*100:.1f}%)",
-            f"- **Risk Assessment:** `{det['risk_level']}` (score: {det.get('risk_score', 'N/A')})",
+            f"- **Behaviour Deviation (Step 4):** {beh.get('summary', 'N/A')} (score: {beh.get('deviation_score', 'N/A')})",
+            f"- **Risk Assessment:** `{det['risk_level']}` (score: {det.get('risk_score', 'N/A')}) | **Policy Action:** `{det.get('policy_action', 'N/A')}`",
             f"- **Detection Timestamp:** {det['timestamp']}",
             f"- **Detection Delay:** {delay_str}",
             f"- **False Alarms on Other Virtual Devices:** {m['other_false_alarms']}",
@@ -189,8 +192,10 @@ def build_security_report(session) -> str:
     if net.response_history:
         L += ["", "### Response Action History"]
         for r in net.response_history:
+            handle_str = f" | handle: {r['handle']}" if r.get("handle") else ""
+            exp_str = f" | expires_tick: {r['expires_tick']}" if r.get("expires_tick") is not None else ""
             L.append(
-                f"- {r['timestamp']} | tick {r['tick']} | {r['device_id']} | {r['action']} | "
+                f"- {r['timestamp']} | tick {r['tick']} | {r['device_id']} | {r['action']}{handle_str}{exp_str} | "
                 f"approved by: {r['approved_by']} | {r['reason']}"
             )
     else:
@@ -216,9 +221,11 @@ def build_security_report(session) -> str:
     else:
         L.append("- Synthetic evaluation metrics not yet generated (run `python train_model.py`).")
 
+    chain_ok, chain_n = session.log.verify_integrity()
     L += [
         "",
         f"## 7. Current Scenario Event Log (`{scen_id}` — {len(session.log.events)} events)",
+        f"- **Tamper-Evident Hash Chain:** {'VERIFIED' if chain_ok else 'FAILED'} ({chain_n} SHA-256 chained entries)",
     ]
     for e in session.log.events:
         L.append(

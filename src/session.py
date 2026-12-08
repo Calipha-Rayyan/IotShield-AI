@@ -30,6 +30,8 @@ class DemoSession:
         self.target_device: str = "PLC-01"
         self.historical_events: list[dict] = []
         self.is_running: bool = False
+        self.is_paused: bool = False
+        self.active_scenario_key: str = "custom"
         self.last_run_summary: dict | None = None
 
         # Single canonical absolute sandbox root shared across simulator & environment
@@ -94,7 +96,38 @@ class DemoSession:
         ids = [device_id] if device_id else list(self.agent.pending)
         return [d for d in ids if self.agent.approve(d, by, self.env.tick)]
 
+    def approve_targeted(self, device_id: str | None = None, by: str = "analyst") -> list[str]:
+        ids = [device_id] if device_id else list(self.agent.pending)
+        done = []
+        for d in ids:
+            res = self.agent.approve_targeted(d, by=by, tick=self.env.tick)
+            if res and res.get("executed"):
+                done.append(d)
+        return done
+
+    def reject_targeted(self, device_id: str | None = None, by: str = "analyst") -> list[str]:
+        ids = [device_id] if device_id else list(self.agent.pending)
+        return [d for d in ids if self.agent.reject_targeted(d, by=by)]
+
+    def rollback_policy(self, handle_or_device: str, by: str = "analyst") -> bool:
+        return self.agent.rollback_targeted(handle_or_device, by=by, tick=self.env.tick)
+
+    def pause(self) -> None:
+        self.is_paused = True
+
+    def resume(self) -> None:
+        self.is_paused = False
+
+    def start_benign_anomaly(self, target: str = "CAM-01", ticks: int = 5, burst_factor: float = 2.2) -> None:
+        self.set_target_device(target)
+        self.env.start_benign_anomaly(target, burst_factor=burst_factor)
+        for _ in range(ticks):
+            self.env.step()
+            self.agent.evaluate_new(self.env)
+
     def advance(self, ticks: int = 5, monitor: bool = True) -> None:
+        if self.is_paused:
+            return
         for _ in range(ticks):
             self.env.step()
             if monitor:
@@ -112,6 +145,8 @@ class DemoSession:
 
         self.scenario_num += 1
         self.is_running = False
+        self.is_paused = False
+        self.active_scenario_key = "custom"
         self.last_run_summary = None
         self.env.reset()
         self.agent.reset()
@@ -130,12 +165,18 @@ class DemoSession:
         n = self.env.network.blocked
         return dict(events=sum(v["events"] for v in n.values()), bytes=sum(v["bytes"] for v in n.values()))
 
+    def preserved_totals(self) -> dict:
+        p = self.env.network.preserved
+        return dict(events=sum(v["events"] for v in p.values()), bytes=sum(v["bytes"] for v in p.values()))
+
     def overview(self) -> dict:
-        devs = self.env.devices.values()
+        devs = list(self.env.devices.values())
         return dict(
-            total=len(self.env.devices),
+            total=len(devs),
+            online=sum(d.status in ("ONLINE", "PROTECTED", "RATE_LIMITED") for d in devs),
             healthy=sum(d.security_status == "HEALTHY" for d in devs),
             suspicious=sum(d.security_status == "SUSPICIOUS" for d in devs),
+            protected=sum(d.status == "PROTECTED" for d in devs),
             quarantined=sum(d.status == "QUARANTINED" for d in devs),
             threat=self.agent.threat_level(),
         )
@@ -144,26 +185,39 @@ class DemoSession:
         """Authoritative 5-stage guided workflow state derived purely from backend state."""
         ov = self.overview()
         bl = self.blocked_totals()
+        pr = self.preserved_totals()
         quarantined = ov["quarantined"] > 0
+        protected = ov["protected"] > 0
 
-        if quarantined and bl["events"] > 0:
+        if (quarantined or protected) and bl["events"] > 0:
+            if protected and not quarantined:
+                desc = (
+                    f"Targeted prevention active: blocked {bl['events']:,} malicious connections "
+                    f"({bl['bytes']:,.0f} bytes) while preserving {pr['events']:,} legitimate connections (devices ONLINE)."
+                )
+            else:
+                desc = (
+                    f"Virtual gateway rejected {bl['events']:,} outbound connection attempts "
+                    f"({bl['bytes']:,.0f} bytes) with 0 bytes delivered."
+                )
             return dict(
                 index=5,
                 key="COMPLETED",
                 title="Demonstration completed successfully",
                 primary_action=None,
-                description=(
-                    f"Virtual gateway rejected {bl['events']:,} outbound connection attempts "
-                    f"({bl['bytes']:,.0f} bytes) with 0 bytes delivered."
-                ),
+                description=desc,
             )
-        if quarantined:
+        if quarantined or protected:
             return dict(
                 index=4,
                 key="VERIFY_READY",
                 title="Stage 5 — Prevention verification",
                 primary_action="Advance simulation and verify blocked traffic",
-                description="Device is isolated in quarantine. Advance simulation windows to verify that outbound attempts are rejected.",
+                description=(
+                    "Targeted prevention is active. Advance simulation windows to verify malicious traffic is blocked while legitimate traffic continues."
+                    if protected
+                    else "Device is isolated in quarantine. Advance simulation windows to verify that outbound attempts are rejected."
+                ),
             )
         if self.agent.pending:
             return dict(
@@ -204,25 +258,33 @@ class DemoSession:
         """Single source of truth consumed by every dashboard view."""
         ov = self.overview()
         bl = self.blocked_totals()
+        pr = self.preserved_totals()
         stage = self.current_stage()
         return dict(
             scenario_id=self.scenario_id,
+            active_scenario_key=self.active_scenario_key,
             tick=self.env.tick,
             target_device=self.target_device,
             stage=stage,
             threat_level=ov["threat"],
             total_devices=ov["total"],
+            online_devices=ov["online"],
             healthy_devices=ov["healthy"],
             suspicious_devices=ov["suspicious"],
+            protected_devices=ov["protected"],
             quarantined_devices=ov["quarantined"],
             blocked_events=bl["events"],
             blocked_bytes=bl["bytes"],
+            preserved_events=pr["events"],
+            preserved_bytes=pr["bytes"],
             pending_approval=list(self.agent.pending),
             active_alerts=list(self.agent.alerts),
             latest_detections=dict(self.agent.latest),
+            prevention_plans=dict(self.agent.prevention_plans),
             current_events=list(self.log.events),
             historical_events=list(self.historical_events),
             is_running=self.is_running,
+            is_paused=self.is_paused,
             last_run_summary=self.last_run_summary,
             completion_summary=self.completion_summary(),
         )
@@ -517,3 +579,114 @@ class DemoSession:
         )
         self.agent.policy["auto_quarantine"] = prev_auto
         return res
+
+    def run_scenario(
+        self,
+        scenario_key: str,
+        allow_simulated_approval: bool = True,
+        normal_ticks: int = 6,
+        attack_ticks: int = 6,
+        post_ticks: int = 4,
+    ) -> dict:
+        """Execute one of the 5 named IoTShield AI scenarios using the real backend & ML model."""
+        valid = (
+            "normal_activity",
+            "ransomware_plc01",
+            "ransomware_cam01",
+            "benign_anomaly",
+            "high_risk_industrial",
+        )
+        if scenario_key not in valid:
+            raise ValueError(f"Unknown scenario_key {scenario_key!r}; expected one of {valid}")
+
+        self.reset()
+        self.active_scenario_key = scenario_key
+
+        if scenario_key == "normal_activity":
+            self.start_normal(normal_ticks)
+            self.run_detection()
+            summary = dict(
+                status="COMPLETED",
+                scenario_key=scenario_key,
+                scenario_id=self.scenario_id,
+                threat_level=self.agent.threat_level(),
+                alerts=len(self.agent.alerts),
+                devices_online=self.overview()["online"],
+            )
+            self.last_run_summary = summary
+            return summary
+
+        if scenario_key == "benign_anomaly":
+            self.start_normal(normal_ticks)
+            self.run_detection()
+            self.start_benign_anomaly("CAM-01", ticks=5, burst_factor=2.2)
+            det = self.agent.latest.get("CAM-01", {})
+            plan = self.agent.prevention_plans.get("CAM-01", {})
+            summary = dict(
+                status="COMPLETED",
+                scenario_key=scenario_key,
+                scenario_id=self.scenario_id,
+                target="CAM-01",
+                predicted_class=det.get("predicted_class"),
+                risk_level=det.get("risk_level"),
+                policy_type=plan.get("policy_type", "OBSERVE_AND_LOG"),
+                blocked_events=self.blocked_totals()["events"],
+                devices_online=self.overview()["online"],
+            )
+            self.last_run_summary = summary
+            return summary
+
+        # Attack scenarios: ransomware_plc01, ransomware_cam01, high_risk_industrial
+        target = "CAM-01" if scenario_key == "ransomware_cam01" else "PLC-01"
+        severity = 0.92 if scenario_key == "high_risk_industrial" else 0.78
+        self.set_target_device(target)
+        self.start_normal(normal_ticks)
+        self.run_detection()
+        self.env.start_attack(target, severity=severity)
+        for _ in range(attack_ticks):
+            self.env.step()
+            self.agent.evaluate_new(self.env)
+            if target in self.agent.pending:
+                break
+
+        det = self.agent.latest.get(target, {})
+        plan = self.agent.prevention_plans.get(target, {})
+
+        # Scenario 5 requires explicit human approval by default
+        if scenario_key == "high_risk_industrial" and not allow_simulated_approval:
+            self.agent.prevention.request_human_approval(target, plan, tick=self.env.tick)
+            paused = dict(
+                status="PAUSED_FOR_APPROVAL",
+                scenario_key=scenario_key,
+                scenario_id=self.scenario_id,
+                target=target,
+                risk_level=plan.get("risk_level", det.get("risk_level")),
+                policy_type=plan.get("policy_type"),
+                device_online=self.env.network.is_device_online(target),
+            )
+            self.last_run_summary = paused
+            return paused
+
+        approver = "SIMULATED_APPROVAL (targeted policy)" if allow_simulated_approval else "analyst"
+        self.approve_targeted(target, by=approver)
+        self.advance(post_ticks, monitor=True)
+
+        summary = dict(
+            status="COMPLETED",
+            scenario_key=scenario_key,
+            scenario_id=self.scenario_id,
+            target=target,
+            detection=det.get("predicted_class"),
+            probability=det.get("probability"),
+            risk_level=plan.get("risk_level", det.get("risk_level")),
+            policy_type=plan.get("policy_type"),
+            response_path=plan.get("response_path"),
+            device_status=self.env.devices[target].status,
+            device_online=self.env.network.is_device_online(target),
+            blocked_events=self.blocked_totals()["events"],
+            blocked_bytes=round(self.blocked_totals()["bytes"]),
+            preserved_events=self.preserved_totals()["events"],
+            preserved_bytes=round(self.preserved_totals()["bytes"]),
+        )
+        self.last_run_summary = summary
+        return summary

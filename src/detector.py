@@ -43,17 +43,47 @@ class Detector:
         return self.model.predict_proba(df[self.features])[:, 1]
 
     def predict_window(self, record: dict, device_id: str | None = None) -> dict:
-        """Score one window. Returns predicted class, ransomware-like probability, top contributing features."""
+        """Score one window. Returns predicted class, ransomware-like probability, behaviour deviation, and top features."""
         t0 = time.perf_counter()
         x = pd.DataFrame([[record[f] for f in self.features]], columns=self.features)
         prob = float(self.model.predict_proba(x)[0, 1])
         ms = (time.perf_counter() - t0) * 1000.0
+        beh = self.behaviour_check(record, device_id)
         return dict(
             predicted_class="RANSOMWARE_LIKE" if prob >= self.threshold else "NORMAL",
             probability=round(prob, 4),
+            behaviour_deviation=beh,
             top_features=self.explain(record, device_id),
             inference_ms=round(ms, 3),
             timestamp=datetime.now().isoformat(timespec="milliseconds"),
+        )
+
+    def behaviour_check(self, record: dict, device_id: str | None = None) -> dict:
+        """Step 4: Compare current window against the device's own normal baseline (z-scores).
+        Provides a second signal and plain-language deviation indicators."""
+        base = self.baseline.get(device_id or "", None)
+        if base is None:
+            return dict(deviation_score=0.0, max_z=0.0, anomalous_features=[], summary="No baseline available")
+        z_scores: dict[str, float] = {}
+        for f in self.features:
+            if f in base and f in record:
+                m, s = base[f]["mean"], max(base[f]["std"], 1e-9)
+                z = (record[f] - m) / s
+                z_scores[f] = round(float(z), 2)
+        positive_z = [max(0.0, z) for z in z_scores.values()]
+        max_z = max(positive_z) if positive_z else 0.0
+        # Normalized deviation score in [0, 1] where z >= 6 saturates near 1.0
+        deviation_score = round(min(1.0, max_z / 6.0), 4)
+        anomalous = [f for f, z in sorted(z_scores.items(), key=lambda kv: kv[1], reverse=True) if z >= 2.5]
+        if anomalous:
+            summary = f"Elevated {', '.join(anomalous[:3])} (max z={max_z:.2f})"
+        else:
+            summary = "Within normal device baseline"
+        return dict(
+            deviation_score=deviation_score,
+            max_z=round(max_z, 2),
+            anomalous_features=anomalous,
+            summary=summary,
         )
 
     def explain(self, record: dict, device_id: str | None, k: int = 3) -> list[dict]:
