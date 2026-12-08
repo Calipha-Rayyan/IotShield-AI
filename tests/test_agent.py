@@ -184,3 +184,49 @@ def test_reset_consistency_and_historical_log_separation(session):
     # Historical logs are preserved separately from the fresh scenario
     assert len(snap["historical_events"]) >= len(snap_before["current_events"])
     assert len(snap["current_events"]) == 1
+
+
+def test_policy_table_and_device_inventory(session):
+    ag = session.agent
+    assert ag.policy_action("LOW", "HIGH")[0] == "LOG_ONLY"
+    assert ag.policy_action("MEDIUM", "LOW")[0] == "ALERT_RATE_LIMIT"
+    assert ag.policy_action("MEDIUM", "HIGH")[0] == "ALERT_OPS"
+    assert ag.policy_action("HIGH", "MEDIUM")[0] == "PROPOSE_ISOLATION"
+    assert ag.policy_action("HIGH", "HIGH")[0] == "PROPOSE_STAGED_ISOLATION"
+    plc = session.env.devices["PLC-01"]
+    assert plc.owner and plc.operations_contact
+
+
+def test_time_limited_isolation_rollback_and_rate_limit(session):
+    session.start_normal(4)
+    # Test staged rate limiting on non-critical device
+    handle = session.agent.approve_rate_limit("CAM-01", by="analyst", tick=session.env.tick, max_connections=2)
+    assert handle and handle.startswith("RB-CAM-01-")
+    assert session.env.devices["CAM-01"].status == "RATE_LIMITED"
+    session.advance(2, monitor=False)
+    cam_w = session.env.windows_for("CAM-01")[-1]
+    assert cam_w["delivered_connections"] <= 2
+
+    # Rollback by handle with backup_verified=False -> RECOVERY_PENDING
+    assert session.env.network.rollback(handle, by="analyst", tick=session.env.tick, backup_verified=False)
+    assert session.env.devices["CAM-01"].status == "RECOVERY_PENDING"
+    assert session.agent.release("CAM-01", by="analyst", backup_verified=True)
+    assert session.env.devices["CAM-01"].status == "ONLINE"
+
+
+def test_tamper_evident_hash_chain_and_feedback(session):
+    session.launch_attack("PLC-01", ticks=6, severity=0.8)
+    session.run_detection()
+    ok, n = session.log.verify_integrity()
+    assert ok and n > 0
+
+    # Step 10: analyst alert feedback
+    assert len(session.agent.alerts) >= 1
+    fb = session.agent.label_alert(0, "TRUE_POSITIVE", analyst="analyst", notes="Confirmed in sandbox")
+    assert fb["label"] == "TRUE_POSITIVE"
+    assert session.agent.true_positive_count == 1
+
+    # Tamper detection on hash chain
+    session.log.events[0]["message"] = "TAMPERED"
+    ok_after, _ = session.log.verify_integrity()
+    assert not ok_after
