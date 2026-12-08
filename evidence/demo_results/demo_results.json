@@ -42,7 +42,7 @@
     "predicted_class": "RANSOMWARE_LIKE",
     "probability": 1.0,
     "risk_level": "HIGH",
-    "timestamp": "2026-11-20T21:59:33.403",
+    "timestamp": "2026-12-02T16:33:54.754",
     "top_features": [
       {
         "feature": "file_rename_rate",
@@ -69,7 +69,7 @@
         "rank_score": 0.854
       }
     ],
-    "inference_ms": 19.275,
+    "inference_ms": 79.5,
     "first_flagged_tick": 11,
     "high_alert_tick": 12
   },

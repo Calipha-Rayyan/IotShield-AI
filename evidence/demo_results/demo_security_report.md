@@ -1,44 +1,83 @@
-# IoTShield AI - Security Report
+# IoTShield AI — Security Demonstration Report
 **SAFE SIMULATION ONLY – NO REAL RANSOMWARE IS RUNNING.**
 
-Generated: 2026-11-20T21:59:34  |  Seed: 42  |  Simulated windows: 18
+- **Scenario ID:** `SCEN-002`
+- **Generated:** 2026-12-02T16:33:55
+- **Simulation Seed:** `42`
+- **Simulated Telemetry Windows:** 18 (90 simulated seconds)
+- **Selected Attack Target:** `PLC-01`
 
-> All data in this report is SYNTHETIC simulation output from a dummy environment. It is not real network traffic and not evidence of real-world detection performance.
+> **Safe-Simulation & Synthetic-Data Disclaimer:** All telemetry, alerts, sandbox file renames, and model metrics in this report come from an isolated classroom simulation using synthetic data and harmless dummy files. No real ransomware was executed, no real network or firewall was modified, and synthetic results do not establish real-world malware detection performance.
 
-## Overview
-- Devices: 4 | Healthy: 3 | Suspicious: 0 | Quarantined: 1 | Threat level: CONTAINED
+## 1. Current Scenario Security Posture
+- **Virtual Devices:** 4 | **Healthy:** 3 | **Suspicious:** 0 | **Quarantined:** 1
+- **Current Threat Level:** CONTAINED
+- **Blocked Simulated Events:** 182
+- **Blocked Simulated Outbound Bytes:** 2,330,607 B
 
-## Devices
-| ID | Name | Type | Address | Criticality | Status | Security |
-|---|---|---|---|---|---|---|
-| CAM-01 | Smart Security Camera | IoT | 10.10.1.11 | MEDIUM | ONLINE | HEALTHY |
-| TEMP-01 | Smart Temperature Sensor | IoT | 10.10.1.12 | LOW | ONLINE | HEALTHY |
-| PLC-01 | Industrial PLC | IIoT | 10.10.2.21 | HIGH | QUARANTINED | QUARANTINED |
-| GW-01 | Industrial Network Gateway | IIoT infrastructure | 10.10.2.1 | HIGH | ONLINE | HEALTHY |
+## 2. Virtual Devices & Security States
+| Device ID | Name | Type | Simulated IP | Criticality | Owner | Ops Contact | Status | Security State | Locked Demo Files |
+|---|---|---|---|---|---|---|---|---|---:|
+| CAM-01 | Smart Security Camera | IoT | 10.10.1.11 | MEDIUM | Physical Security Team | sec-facilities@qau-sim.local | ONLINE | HEALTHY | 0 |
+| TEMP-01 | Smart Temperature Sensor | IoT | 10.10.1.12 | LOW | Building Automation | hvac-ops@qau-sim.local | ONLINE | HEALTHY | 0 |
+| PLC-01 | Industrial PLC | IIoT | 10.10.2.21 | HIGH | Plant Control Engineering | ot-safety-lead@qau-sim.local | QUARANTINED | QUARANTINED | 20 |
+| GW-01 | Industrial Network Gateway | IIoT infrastructure | 10.10.2.1 | HIGH | OT Network Engineering | net-ot-oncall@qau-sim.local | ONLINE | HEALTHY | 0 |
 
-## Alerts
-- 2026-11-20T21:59:33.403 | PLC-01 | tick 12 | RANSOMWARE_LIKE p=1.000 | risk HIGH | top features: file_rename_rate z=10.57; failed_connection_rate z=13.19; device_activity_score z=9.12
+## 3. Normal & Safe Attack Simulation Summary
+- **Normal Baseline (PLC-01):** 10 windows recorded (mean outbound: 117,718.9 B/window).
+- **Safe Attack Simulation:** Launched on `PLC-01` at window `11` (20 dummy files renamed to `.locked_demo`, simulated note present: Yes).
 
-## Response history (virtual, reversible)
-- 2026-11-20T21:59:33.426 | PLC-01 | QUARANTINE | approved by analyst (scripted approval) | High ransomware-like risk (approved)
+## 4. AI Detection & Risk Assessment
+- **Target Device:** `PLC-01`
+- **AI Model Prediction:** `RANSOMWARE_LIKE`
+- **Model Probability (synthetic):** 1.0000 (100.0%)
+- **Behaviour Deviation (Step 4):** Elevated failed_connection_rate, file_rename_rate, device_activity_score (max z=13.19) (score: 1.0)
+- **Risk Assessment:** `HIGH` (score: 1.0) | **Policy Action:** `PROPOSE_STAGED_ISOLATION`
+- **Detection Timestamp:** 2026-12-02T16:33:54.754
+- **Detection Delay:** 2 window(s) (10 simulated seconds)
+- **False Alarms on Other Virtual Devices:** 0
 
-## Blocked simulated events
-- Total blocked simulated outbound connections: 182
-- Total blocked simulated outbound bytes: 2,330,607
+### Important Observed Features
+| Feature | Observed Value | Normal Baseline | Deviation (z-score) | Model Importance |
+|---|---:|---:|---:|---:|
+| file_rename_rate | 19.783 | 0.723 | +10.57σ | 45.4% |
+| failed_connection_rate | 0.1393 | 0.015 | +13.19σ | 28.5% |
+| device_activity_score | 19.923 | 6.237 | +9.12σ | 9.4% |
 
-## Event log
-- 2026-11-20T21:59:31.760 | tick 0 | - | INFO | SYSTEM | Environment reset (SCEN-002): 4 virtual devices ONLINE, dummy files restored.
-- 2026-11-20T21:59:31.799 | tick 10 | - | INFO | TRAFFIC | Normal simulation: 10 windows generated for all devices
-- 2026-11-20T21:59:33.233 | tick 11 | PLC-01 | HIGH | ATTACK | Safe ransomware-like SIMULATION started on PLC-01 (dummy files only)
-- 2026-11-20T21:59:33.403 | tick 12 | PLC-01 | HIGH | ALERT | HIGH risk: RANSOMWARE_LIKE p=1.000, criticality=HIGH. Top features: file_rename_rate (z=10.57), failed_connection_rate (z=13.19), device_activity_score (z=9.12)
-- 2026-11-20T21:59:33.404 | tick 12 | PLC-01 | HIGH | APPROVAL | Quarantine of PLC-01 requested - waiting for analyst approval
-- 2026-11-20T21:59:33.426 | tick 12 | PLC-01 | HIGH | RESPONSE | PLC-01 QUARANTINED (virtual only) - approved by analyst (scripted approval). High ransomware-like risk (approved)
-- 2026-11-20T21:59:33.437 | tick 13 | PLC-01 | MEDIUM | BLOCKED | [BLOCKED_BY_QUARANTINE] Blocked 36 simulated outbound connections (326,699 bytes) from quarantined PLC-01
-- 2026-11-20T21:59:33.539 | tick 14 | PLC-01 | MEDIUM | BLOCKED | [BLOCKED_BY_QUARANTINE] Blocked 39 simulated outbound connections (375,830 bytes) from quarantined PLC-01
-- 2026-11-20T21:59:33.719 | tick 15 | PLC-01 | MEDIUM | BLOCKED | [BLOCKED_BY_QUARANTINE] Blocked 17 simulated outbound connections (491,491 bytes) from quarantined PLC-01
-- 2026-11-20T21:59:33.792 | tick 16 | PLC-01 | MEDIUM | BLOCKED | [BLOCKED_BY_QUARANTINE] Blocked 25 simulated outbound connections (342,380 bytes) from quarantined PLC-01
-- 2026-11-20T21:59:33.861 | tick 17 | PLC-01 | MEDIUM | BLOCKED | [BLOCKED_BY_QUARANTINE] Blocked 26 simulated outbound connections (317,973 bytes) from quarantined PLC-01
-- 2026-11-20T21:59:33.930 | tick 18 | PLC-01 | MEDIUM | BLOCKED | [BLOCKED_BY_QUARANTINE] Blocked 39 simulated outbound connections (476,234 bytes) from quarantined PLC-01
+## 5. Approval, Quarantine & Prevention Evidence
+- **Approval Status:** Approved (analyst (scripted approval))
+- **Quarantine Result (PLC-01):** `QUARANTINED` (virtual & reversible)
+- **Blocked Simulated Events:** 182
+- **Blocked Simulated Bytes:** 2,330,607 B
+- **Delivered Outbound Bytes After Quarantine:** 0 B
 
-## Safety statement
-Quarantine is a change of simulated state only. No real network, firewall, routing or device was modified. No real ransomware was used; only dummy files in the sandbox were renamed.
+### Response Action History
+- 2026-12-02T16:33:54.822 | tick 12 | PLC-01 | QUARANTINE | handle: RB-PLC-01-0001 | expires_tick: 32 | approved by: analyst (scripted approval) | High ransomware-like risk (approved)
+
+## 6. Synthetic Model Evaluation Metrics (Held-Out Synthetic Test Set)
+- **Note:** These metrics come from a held-out SYNTHETIC test set generated by this project. They show behaviour inside the simulation only, not real-world detection performance.
+- **Accuracy:** 97.76% | **Precision:** 98.72% | **Recall:** 93.75% | **F1-score:** 96.17%
+- **False-Positive Rate:** 0.52% | **False-Negative Rate:** 6.25%
+- **Mean Single-Window CPU Inference:** 24.521 ms
+
+## 7. Current Scenario Event Log (`SCEN-002` — 13 events)
+- **Tamper-Evident Hash Chain:** VERIFIED (13 SHA-256 chained entries)
+- 2026-12-02T16:33:51.407 | tick 0 | - | INFO | SYSTEM | Environment reset (SCEN-002): 4 virtual devices ONLINE, dummy files restored.
+- 2026-12-02T16:33:51.527 | tick 10 | - | INFO | TRAFFIC | Normal simulation: 10 windows generated for all devices
+- 2026-12-02T16:33:54.116 | tick 11 | PLC-01 | HIGH | ATTACK | Safe ransomware-like SIMULATION started on PLC-01 (dummy files only)
+- 2026-12-02T16:33:54.456 | tick 11 | PLC-01 | MEDIUM | ALERT | MEDIUM risk (ALERT_OPS): RANSOMWARE_LIKE p=0.998, criticality=HIGH | ops_contact=ot-safety-lead@qau-sim.local. Top features: file_rename_rate (z=10.42), failed_connection_rate (z=14.45), device_activity_score (z=6.94)
+- 2026-12-02T16:33:54.754 | tick 12 | PLC-01 | HIGH | ALERT | HIGH risk (PROPOSE_STAGED_ISOLATION): RANSOMWARE_LIKE p=1.000, criticality=HIGH. Top features: file_rename_rate (z=10.57), failed_connection_rate (z=13.19), device_activity_score (z=9.12)
+- 2026-12-02T16:33:54.755 | tick 12 | PLC-01 | HIGH | APPROVAL | Quarantine of PLC-01 requested (Analyst and operations/safety contact) - waiting for analyst approval
+- 2026-12-02T16:33:54.822 | tick 12 | PLC-01 | HIGH | RESPONSE | PLC-01 QUARANTINED (virtual only, handle=RB-PLC-01-0001, expires_tick=32) - approved by analyst (scripted approval). High ransomware-like risk (approved)
+- 2026-12-02T16:33:54.838 | tick 13 | PLC-01 | MEDIUM | BLOCKED | [BLOCKED_BY_QUARANTINE] Blocked 36 simulated outbound connections (326,699 bytes) from quarantined PLC-01
+- 2026-12-02T16:33:55.052 | tick 14 | PLC-01 | MEDIUM | BLOCKED | [BLOCKED_BY_QUARANTINE] Blocked 39 simulated outbound connections (375,830 bytes) from quarantined PLC-01
+- 2026-12-02T16:33:55.218 | tick 15 | PLC-01 | MEDIUM | BLOCKED | [BLOCKED_BY_QUARANTINE] Blocked 17 simulated outbound connections (491,491 bytes) from quarantined PLC-01
+- 2026-12-02T16:33:55.387 | tick 16 | PLC-01 | MEDIUM | BLOCKED | [BLOCKED_BY_QUARANTINE] Blocked 25 simulated outbound connections (342,380 bytes) from quarantined PLC-01
+- 2026-12-02T16:33:55.559 | tick 17 | PLC-01 | MEDIUM | BLOCKED | [BLOCKED_BY_QUARANTINE] Blocked 26 simulated outbound connections (317,973 bytes) from quarantined PLC-01
+- 2026-12-02T16:33:55.788 | tick 18 | PLC-01 | MEDIUM | BLOCKED | [BLOCKED_BY_QUARANTINE] Blocked 39 simulated outbound connections (476,234 bytes) from quarantined PLC-01
+
+## 8. Historical Scenarios Archive (1 archived events)
+- 1 event(s) from prior scenarios are archived separately and excluded from the current scenario (`SCEN-002`) metrics above.
+
+## 9. Safety & Scope Statement
+Quarantine operates strictly inside the virtual network controller in memory. No host network interface, Windows Firewall rule, routing table, or external device was modified. No real ransomware was executed; only dummy text files inside the isolated sandbox were renamed. Synthetic test metrics do not establish real-world detection effectiveness.
