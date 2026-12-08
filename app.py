@@ -13,6 +13,7 @@ from pathlib import Path
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+import streamlit.components.v1 as components
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
@@ -22,6 +23,11 @@ from src.feature_engineering import DEVICE_IDS  # noqa: E402
 from src.report_generator import build_security_report, report_filename  # noqa: E402
 from src.safe_attack_simulator import BANNER, SandboxViolation  # noqa: E402
 from src.session import DemoSession  # noqa: E402
+from src.visualizations import (  # noqa: E402
+    render_ai_architecture_diagram,
+    render_animated_decision_workflow,
+    render_animated_network_topology,
+)
 from src.ui_theme import (  # noqa: E402
     AI_VIOLET,
     BG_MAIN,
@@ -158,9 +164,9 @@ def run_safe_action(fn, success_msg: str | None = None) -> bool:
 
 def prevention_step_index(snap: dict) -> int:
     """Map authoritative backend snapshot to the 6-step Prevention Center sequence."""
-    if snap["quarantined_devices"] > 0 and snap["blocked_events"] > 0:
+    if (snap["quarantined_devices"] > 0 or snap.get("protected_devices", 0) > 0) and snap["blocked_events"] > 0:
         return 6
-    if snap["quarantined_devices"] > 0:
+    if snap["quarantined_devices"] > 0 or snap.get("protected_devices", 0) > 0:
         return 4
     if snap["pending_approval"]:
         return 2
@@ -184,6 +190,7 @@ if "S" not in st.session_state:
     st.session_state.attack_intensity = 0.70
     st.session_state.allow_sim_approval = False
     st.session_state.pending_run_all = False
+    st.session_state.reduced_motion = False
 
 S: DemoSession = st.session_state.S
 env, agent = S.env, S.agent
@@ -278,9 +285,16 @@ with st.sidebar.expander("Environment Settings", expanded=False):
         "Manual analyst approval required",
         value=not agent.policy["auto_quarantine"],
         key="env_manual_approval",
-        help="Enabled by default so quarantine requires explicit analyst confirmation. Virtual only.",
+        help="Enabled by default so high-impact actions require explicit analyst confirmation. Virtual only.",
     )
     S.set_auto_quarantine(not manual_approval)
+
+    st.session_state.reduced_motion = st.checkbox(
+        "Reduced animation (static mode)",
+        value=bool(st.session_state.get("reduced_motion", False)),
+        key="env_reduced_motion",
+        help="Disable packet-flow and workflow animations for accessibility or low-CPU environments.",
+    )
 
 st.sidebar.markdown("---")
 st.sidebar.caption("Safe classroom sandbox: dummy files only, never real networks or host firewalls.")
@@ -510,6 +524,25 @@ if active_page == "Overview":
     st.markdown("### Connected Virtual Devices")
     st.markdown(render_device_grid(env.devices, env.sim), unsafe_allow_html=True)
 
+    # Operational Summary Strip (Preserved Legitimate Traffic vs Blocked Malicious)
+    st.markdown(
+        render_metric_strip([
+            ("Online devices", f"{snap['online_devices']}/{snap['total_devices']}", "Devices operational", SUCCESS),
+            ("Legitimate preserved", f"{snap['preserved_events']:,}", "Normal connections delivered", SUCCESS),
+            ("Detected threats", f"{len(snap['active_alerts'])}", "Confirmed alerts", WARNING if snap["active_alerts"] else TEXT_MAIN),
+            ("Malicious blocked", f"{snap['blocked_events']:,}", "Stopped at prevention boundary", CHAMPAGNE),
+        ]),
+        unsafe_allow_html=True,
+    )
+
+    # Animated IoT/IIoT Network & Packet Flow + AI Decision Workflow
+    reduced_motion = bool(st.session_state.get("reduced_motion", False))
+    st.markdown("### Live Animated IoT/IIoT Network & Packet Flow")
+    components.html(render_animated_network_topology(env, snap, reduced_motion=reduced_motion), height=465)
+
+    st.markdown("### Animated AI Agent Decision Workflow")
+    components.html(render_animated_decision_workflow(snap, reduced_motion=reduced_motion), height=230)
+
     # Live Network Overview + Current Scenario Event Timeline
     st.markdown("### Live Traffic & Current Scenario Events")
     left_ov, right_ov = st.columns([1.65, 1.0])
@@ -578,19 +611,35 @@ elif active_page == "Devices":
 
     st.markdown(render_device_grid(env.devices, env.sim), unsafe_allow_html=True)
 
+    sel_dev = st.selectbox("Select device to inspect", options=list(env.devices.keys()), key="devices_inspect_select")
+    sdev = env.devices[sel_dev]
+    sdet = snap["latest_detections"].get(sel_dev, {})
+    splan = snap["prevention_plans"].get(sel_dev, {})
+    sw = sdev.last_window or {}
+    cap_label = "Endpoint OS (Process/File-Op Control — Path A)" if sdev.supports_process_control else "Embedded / PLC (Gateway Flow Control at GW-01 — Path B)"
+    st.info(
+        f"**{sdev.device_id} ({sdev.name})** · `{sdev.os_type}` · Capability: **{cap_label}** · "
+        f"Allowed protocols: `{', '.join(sdev.allowed_protocols)}` · Status: **{sdev.status}** · "
+        f"Risk: **{sdet.get('risk_level', 'LOW')}** · Recommended Policy: **{splan.get('policy_type', 'OBSERVE_AND_LOG')}**"
+    )
+
     st.markdown("#### Device Telemetry Summary")
     rows = []
     for d in env.devices.values():
         w = d.last_window or {}
+        det = snap["latest_detections"].get(d.device_id, {})
         rows.append({
             "Device ID": d.device_id,
             "Device name": d.name,
             "Category": d.device_type,
+            "Capability": "Endpoint OS" if d.supports_process_control else "Embedded / PLC",
             "Simulated IP": d.ip,
             "Criticality": d.criticality,
             "Connection": d.status,
             "Security status": d.security_status,
+            "Risk level": det.get("risk_level", "LOW"),
             "Activity": d.activity,
+            "Traffic status": "Blocked" if w.get("blocked_connections", 0) > 0 and w.get("delivered_connections", 0) == 0 else ("Targeted Filter" if w.get("blocked_connections", 0) > 0 else "Normal"),
             "Delivered connections": w.get("delivered_connections", 0),
             "Blocked connections": w.get("blocked_connections", 0),
         })
@@ -625,6 +674,28 @@ elif active_page == "Network Traffic":
         """,
         unsafe_allow_html=True,
     )
+
+    reduced_motion = bool(st.session_state.get("reduced_motion", False))
+    st.markdown("#### Animated Network & Packet Flow")
+    components.html(render_animated_network_topology(env, snap, reduced_motion=reduced_motion), height=465)
+
+    st.markdown("#### Packet Inspection Details (Latest Simulation State)")
+    pkt_rows = []
+    for d_id, d in env.devices.items():
+        if d_id == "GW-01":
+            continue
+        w = d.last_window or {}
+        det = snap["latest_detections"].get(d_id, {})
+        pkt_rows.append({
+            "Source": f"{d_id} ({d.ip})",
+            "Destination": "GW-01 (10.10.2.1)",
+            "Packet type": ", ".join(d.allowed_protocols),
+            "Traffic status": "Targeted Block (Legit OK)" if d.status == "PROTECTED" else ("Quarantined" if d.status == "QUARANTINED" else ("Attack Burst" if w.get("mode") == "attack" else "Normal")),
+            "Risk classification": det.get("risk_level", "LOW"),
+            "Delivered conn": w.get("delivered_connections", 0),
+            "Blocked conn": w.get("blocked_connections", 0),
+        })
+    show_df(pd.DataFrame(pkt_rows))
 
     hist = env.history_df()
     if hist.empty:
@@ -726,6 +797,13 @@ elif active_page == "AI Detection":
         assessment = latest[chosen_dev]
 
         st.markdown(render_detection_panel(chosen_dev, assessment), unsafe_allow_html=True)
+        plan = snap["prevention_plans"].get(chosen_dev, {})
+        st.info(
+            f"**Model:** `RandomForestClassifier` (`{agent.model_version}`) · "
+            f"**Risk:** **{plan.get('risk_level', assessment['risk_level'])}** "
+            f"(score `{plan.get('risk_score', assessment.get('risk_score', 0)):.2f}`) · "
+            f"**Why this risk level:** {plan.get('risk_rationale', 'Evaluated from ML confidence and baseline deviation.')}"
+        )
         st.caption(
             "Synthetic simulation notice: Probabilities are Random Forest outputs on synthetic classroom telemetry, "
             "not real-world malware detection accuracy."
@@ -776,7 +854,9 @@ elif active_page == "AI Detection":
                 "Device": d_id,
                 "Detection": a["predicted_class"],
                 "Probability": f"{a['probability']*100:.1f}% ({a['probability']:.3f})",
+                "Behaviour deviation": (a.get("behaviour_deviation") or {}).get("summary", "N/A"),
                 "Risk": a["risk_level"],
+                "Policy action": a.get("policy_action", "LOG_ONLY"),
                 "Window": a["tick"],
                 "Inference (ms)": f"{a['inference_ms']:.2f}",
                 "Timestamp": format_timestamp(a["timestamp"]),
@@ -785,9 +865,32 @@ elif active_page == "AI Detection":
         ]
         show_df(pd.DataFrame(summary_rows))
 
+        if agent.alerts:
+            st.markdown("#### Analyst Alert Feedback (Step 10 — Offline Review Queue)")
+            idx = len(agent.alerts) - 1
+            last_al = agent.alerts[idx]
+            fb1, fb2, fb3 = st.columns([2.2, 1.0, 1.0])
+            with fb1:
+                st.caption(
+                    f"Latest alert #{idx + 1}: **{last_al['device_id']}** at window {last_al['tick']} "
+                    f"({last_al['risk_level']}, p={last_al['probability']:.3f}). "
+                    f"Labelled: {agent.true_positive_count} true positive, {agent.false_alarm_count} false alarm."
+                )
+            with fb2:
+                if st.button("Label True Positive", key="fb_tp"):
+                    agent.label_alert(idx, "TRUE_POSITIVE")
+                    st.rerun()
+            with fb3:
+                if st.button("Label False Alarm", key="fb_fa"):
+                    agent.label_alert(idx, "FALSE_ALARM")
+                    st.rerun()
+
         if SHOW_TECHNICAL_DETAILS:
             with st.expander("Advanced technical evidence", expanded=False):
                 st.json(assessment)
+
+    st.markdown("#### AI Agent Architecture (Path A Endpoint vs Path B Gateway)")
+    components.html(render_ai_architecture_diagram(), height=480)
 
 
 # ==============================================================================
@@ -808,33 +911,120 @@ elif active_page == "Prevention Center":
 
     st.markdown(render_prevention_sequence(prevention_step_index(snap)), unsafe_allow_html=True)
 
+    reduced_motion = bool(st.session_state.get("reduced_motion", False))
+    p_devs = [d for d in env.devices.values() if d.status == "PROTECTED"]
     q_devs = [d for d in env.devices.values() if d.status == "QUARANTINED"]
+    active_devs = p_devs or q_devs
     rh = env.network.response_history
-    affected_str = ", ".join(d.device_id for d in q_devs) if q_devs else "None"
-    approval_status = "Quarantined" if q_devs else ("Pending" if snap["pending_approval"] else "Monitoring")
-    approval_sub = (
-        "Approved · virtual & reversible"
-        if q_devs
-        else ("Analyst approval required" if snap["pending_approval"] else "No pending request")
+    tgt_dev = active_devs[0].device_id if active_devs else (snap["pending_approval"][0] if snap["pending_approval"] else S.target_device)
+    tgt_plan = snap["prevention_plans"].get(tgt_dev, {})
+    tgt_det = snap["latest_detections"].get(tgt_dev, {})
+
+    affected_str = ", ".join(d.device_id for d in active_devs) if active_devs else (
+        ", ".join(snap["pending_approval"]) if snap["pending_approval"] else "None"
     )
-    approval_color = AI_VIOLET if q_devs else (WARNING if snap["pending_approval"] else SUCCESS)
-    last_action = rh[-1]["action"].title() if rh else "None yet"
-    last_sub = f"{rh[-1]['device_id']} · {format_timestamp(rh[-1]['timestamp'])}" if rh else "No actions recorded"
+    prev_status = (
+        "Targeted Protection (ONLINE)"
+        if p_devs
+        else ("Quarantined" if q_devs else ("Awaiting Human Approval" if snap["pending_approval"] else "Monitoring"))
+    )
+    prev_sub = (
+        f"{tgt_plan.get('policy_type', 'TARGETED')} · Legitimate traffic preserved"
+        if p_devs
+        else ("Full isolation active" if q_devs else ("High-impact action staged" if snap["pending_approval"] else "No pending request"))
+    )
+    prev_color = SUCCESS if p_devs else (AI_VIOLET if q_devs else (WARNING if snap["pending_approval"] else TEXT_MAIN))
 
     pop_set = {2, 3} if snap["blocked_events"] > 0 else set()
     st.markdown(
         render_metric_strip(
             [
-                ("Affected device", affected_str, "Isolated in virtual gateway", AI_VIOLET if q_devs else TEXT_MAIN),
-                ("Quarantine status", approval_status, approval_sub, approval_color),
-                ("Blocked events", f"{snap['blocked_events']:,}", "Rejected outbound attempts", CHAMPAGNE),
-                ("Blocked bytes", f"{snap['blocked_bytes']:,.0f} B", "0 bytes delivered while isolated", PRIMARY_PLUM),
-                ("Last response", last_action, last_sub, TEXT_MAIN),
+                ("Affected device", affected_str, f"Detected: {tgt_det.get('predicted_class', 'NORMAL')}", prev_color),
+                ("Prevention status", prev_status, prev_sub, prev_color),
+                ("Blocked malicious", f"{snap['blocked_events']:,}", f"{snap['blocked_bytes']:,.0f} B stopped", CHAMPAGNE),
+                ("Legitimate preserved", f"{snap['preserved_events']:,}", f"{snap['preserved_bytes']:,.0f} B delivered", SUCCESS),
+                ("Device op status", env.devices[tgt_dev].status if tgt_dev in env.devices else "ONLINE", "ONLINE = ops continue", PRIMARY_PLUM),
             ],
             pop_indices=pop_set,
         ),
         unsafe_allow_html=True,
     )
+
+    if tgt_plan:
+        st.info(
+            f"**Identified Malicious Activity ({tgt_dev}):** {tgt_plan.get('malicious_action', 'N/A')} · "
+            f"**Selected Policy:** `{tgt_plan.get('policy_type', 'OBSERVE_AND_LOG')}` "
+            f"(`{tgt_plan.get('response_path', 'MONITOR_ONLY')}` at `{tgt_plan.get('enforcement_point', 'AI_MONITOR')}`)"
+        )
+
+    # Interactive Simulation & Scenario Controls
+    st.markdown("#### Simulation & Targeted Prevention Controls")
+    sc1, sc2, sc3, sc4, sc5 = st.columns(5)
+    with sc1:
+        if st.button("1. Normal Activity", key="scen_normal", use_container_width=True):
+            S.run_scenario("normal_activity")
+            st.rerun()
+    with sc2:
+        if st.button("2. Ransomware PLC-01", key="scen_plc01", type="primary", use_container_width=True):
+            S.run_scenario("ransomware_plc01", allow_simulated_approval=True)
+            st.rerun()
+    with sc3:
+        if st.button("3. Ransomware CAM-01", key="scen_cam01", use_container_width=True):
+            S.run_scenario("ransomware_cam01", allow_simulated_approval=True)
+            st.rerun()
+    with sc4:
+        if st.button("4. Benign Anomaly", key="scen_benign", use_container_width=True):
+            S.run_scenario("benign_anomaly")
+            st.rerun()
+    with sc5:
+        if st.button("5. High-Risk Approval", key="scen_highrisk", use_container_width=True):
+            S.run_scenario("high_risk_industrial", allow_simulated_approval=False)
+            st.rerun()
+
+    c_sim1, c_sim2, c_sim3, c_sim4 = st.columns(4)
+    with c_sim1:
+        if st.button("Start / Advance (+3)", key="pc_advance", disabled=S.is_paused, use_container_width=True):
+            S.advance(3, monitor=True)
+            st.rerun()
+    with c_sim2:
+        if not S.is_paused:
+            if st.button("Pause simulation", key="pc_pause", use_container_width=True):
+                S.pause()
+                st.rerun()
+        else:
+            if st.button("Resume simulation", key="pc_resume", type="primary", use_container_width=True):
+                S.resume()
+                st.rerun()
+    with c_sim3:
+        if st.button("Execute targeted prevention", key="pc_exec_targeted", disabled=not bool(snap["pending_approval"] or snap["suspicious_devices"]), use_container_width=True):
+            target_id = snap["pending_approval"][0] if snap["pending_approval"] else S.target_device
+            S.approve_targeted(target_id, by="analyst (targeted)")
+            S.advance(3, monitor=True)
+            st.rerun()
+    with c_sim4:
+        if st.button("Reset simulation", key="pc_reset", use_container_width=True):
+            S.reset()
+            st.rerun()
+
+    if snap["pending_approval"] or p_devs or q_devs:
+        a1, a2, a3 = st.columns(3)
+        with a1:
+            if snap["pending_approval"] and st.button("Approve high-impact action", key="pc_approve_hi", type="primary", use_container_width=True):
+                S.approve_targeted(snap["pending_approval"][0], by="analyst (approved)")
+                S.advance(3, monitor=True)
+                st.rerun()
+        with a2:
+            if snap["pending_approval"] and st.button("Reject proposed action", key="pc_reject_hi", use_container_width=True):
+                S.reject_targeted(snap["pending_approval"][0], by="analyst")
+                st.rerun()
+        with a3:
+            if (p_devs or q_devs) and st.button("Rollback active policy", key="pc_rollback", use_container_width=True):
+                for d in p_devs + q_devs:
+                    S.rollback_policy(d.device_id, by="analyst (rollback)")
+                st.rerun()
+
+    st.markdown("#### Animated AI Agent Decision Workflow")
+    components.html(render_animated_decision_workflow(snap, reduced_motion=reduced_motion), height=230)
 
     if q_devs and snap["blocked_events"] == 0:
         st.info(
@@ -853,7 +1043,8 @@ elif active_page == "Prevention Center":
         if rh:
             rh_df = pd.DataFrame(rh).copy()
             rh_df["timestamp"] = rh_df["timestamp"].apply(format_timestamp)
-            show_df(rh_df[["timestamp", "tick", "device_id", "action", "approved_by", "reason", "reversible"]])
+            cols = [c for c in ("timestamp", "tick", "device_id", "action", "handle", "expires_tick", "approved_by", "reason", "reversible") if c in rh_df.columns]
+            show_df(rh_df[cols])
         else:
             st.caption("No quarantine or release actions in this scenario yet.")
 
@@ -909,6 +1100,7 @@ elif active_page == "Security Events":
         rows = []
         for e in reversed(source_events):
             row = normalize_event_row(e)
+            row["Event ID"] = f"EV-{int(e.get('seq', 0)):04d}"
             if sev_filter != "All" and row["Severity"] != sev_filter:
                 continue
             if dev_filter != "All" and row["Device"] != dev_filter:
@@ -918,7 +1110,9 @@ elif active_page == "Security Events":
             rows.append(row)
 
         scope_label = "all scenarios" if show_history else f"current scenario ({snap['scenario_id']})"
-        st.caption(f"Showing {len(rows)} event(s) from {scope_label} (newest first).")
+        chain_ok, chain_n = S.log.verify_integrity()
+        chain_badge = f"SHA-256 hash chain verified ({chain_n} entries)" if chain_ok else "Hash chain verification failed"
+        st.caption(f"Showing {len(rows)} event(s) from {scope_label} (newest first) · {chain_badge}.")
         ev_df = pd.DataFrame(rows)
         show_df(ev_df)
 
@@ -1023,3 +1217,37 @@ elif active_page == "Model Evaluation":
             f"Grouped 5-fold cross-validation F1 (train+val): **{m['grouped_cv_f1_train_plus_val']['mean']:.4f}** "
             f"(±{m['grouped_cv_f1_train_plus_val']['std']:.4f})."
         )
+
+        st.markdown("#### Evaluation Scope Separation")
+        tr = m["metrics"].get("train", {})
+        eval_rows = [
+            {
+                "Evaluation Stage": "1. Training Results (Synthetic)",
+                "Dataset / Scope": f"{m['sizes']['train']['windows']} synthetic windows",
+                "Accuracy": f"{tr.get('accuracy', 0)*100:.2f}%" if tr else "N/A",
+                "F1-score": f"{tr.get('f1', 0)*100:.2f}%" if tr else "N/A",
+                "Notes": "In-sample fit on synthetic training split",
+            },
+            {
+                "Evaluation Stage": "2. Held-Out Test Results (Synthetic)",
+                "Dataset / Scope": f"{m['sizes']['test']['windows']} synthetic windows",
+                "Accuracy": f"{t['accuracy']*100:.2f}%",
+                "F1-score": f"{t['f1']*100:.2f}%",
+                "Notes": "Scenario-grouped held-out synthetic test split",
+            },
+            {
+                "Evaluation Stage": "3. Synthetic Simulation Outcomes (Live)",
+                "Dataset / Scope": f"Scenario {snap['scenario_id']} · {snap['tick']} windows",
+                "Accuracy": "Live simulation",
+                "F1-score": f"{len(snap['active_alerts'])} alert(s)",
+                "Notes": f"Blocked: {snap['blocked_events']:,} conn · Preserved: {snap['preserved_events']:,} conn",
+            },
+            {
+                "Evaluation Stage": "4. Real-World Evaluation",
+                "Dataset / Scope": "Not included in safe prototype",
+                "Accuracy": "Not evaluated",
+                "F1-score": "Not evaluated",
+                "Notes": "Synthetic prototype only; no real-world ransomware traffic claimed",
+            },
+        ]
+        show_df(pd.DataFrame(eval_rows))
